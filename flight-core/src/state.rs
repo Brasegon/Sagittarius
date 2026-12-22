@@ -1,19 +1,31 @@
 use crate::battery::Battery;
 
+/// Mode opérationnel du rover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
+    /// Démarrage et auto-test.
     Boot,
+    /// Attente d'une commande.
     Idle,
+    /// Pilotage depuis le sol.
     Teleop,
+    /// Exécution autonome de la mission.
     Autonomous,
+    /// Repli après une panne, moteurs interdits.
     Safe,
 }
 
+/// Mesure transmise au système de vol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measure {
-    Battery { voltage_mv: u16 },
+    /// Mesure de la batterie.
+    Battery {
+        /// Tension, en millivolts.
+        voltage_mv: u16,
+    },
 }
 
+/// État complet du système de vol : mode courant et équipements suivis.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoverFlightSystem {
     status: State,
@@ -21,6 +33,7 @@ pub struct RoverFlightSystem {
 }
 
 impl RoverFlightSystem {
+    /// Crée le système en mode [`State::Boot`], sans aucune mesure.
     pub fn init() -> Self {
         RoverFlightSystem { 
             status: State::Boot,
@@ -28,6 +41,7 @@ impl RoverFlightSystem {
         }
     }
 
+    /// Renvoie le mode courant.
     pub fn get_status(&self) -> State {
         self.status
     }
