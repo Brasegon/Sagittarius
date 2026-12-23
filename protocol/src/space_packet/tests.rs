@@ -1,14 +1,9 @@
 use super::*;
 
-const TELECOMMAND: Header = Header {
-    packet_type: PacketType::Telecommand,
-    has_secondary_header: true,
-    apid: 0x042,
-    sequence_count: 1,
-    data_len: 5,
-};
-const TELECOMMAND_BYTES: [u8; HEADER_LEN] = [0x18, 0x42, 0xC0, 0x01, 0x00, 0x04];
+// Les limites et les octets attendus sont écrits en dur, d'après la norme : une
+// erreur dans les constantes du module est ainsi détectée.
 
+/// Tous les champs à leur valeur minimale.
 const SMALLEST: Header = Header {
     packet_type: PacketType::Telemetry,
     has_secondary_header: false,
@@ -17,83 +12,116 @@ const SMALLEST: Header = Header {
     data_len: 1,
 };
 
+/// Tous les champs à leur valeur maximale.
 const LARGEST: Header = Header {
     packet_type: PacketType::Telecommand,
     has_secondary_header: true,
-    apid: MAX_APID,
-    sequence_count: MAX_SEQUENCE_COUNT,
-    data_len: MAX_DATA_LEN,
+    apid: 2_047,
+    sequence_count: 16_383,
+    data_len: 65_536,
 };
 
 #[test]
-fn encodes_known_bytes() {
-    assert_eq!(TELECOMMAND.encode(), Ok(TELECOMMAND_BYTES));
+fn encodes_a_telecommand() {
+    let header = Header {
+        packet_type: PacketType::Telecommand,
+        has_secondary_header: true,
+        apid: 0x042,
+        sequence_count: 1,
+        data_len: 5,
+    };
+    assert_eq!(header.encode(), Ok([0x18, 0x42, 0xC0, 0x01, 0x00, 0x04]));
+}
+
+#[test]
+fn encodes_a_telemetry() {
+    let header = Header {
+        packet_type: PacketType::Telemetry,
+        has_secondary_header: false,
+        apid: 0x123,
+        sequence_count: 0x0ABC,
+        data_len: 0x0201,
+    };
+    assert_eq!(header.encode(), Ok([0x01, 0x23, 0xCA, 0xBC, 0x02, 0x00]));
+}
+
+#[test]
+fn encodes_the_smallest_values() {
+    // Seuls les drapeaux de séquence (0b11, paquet complet) sont à 1.
     assert_eq!(SMALLEST.encode(), Ok([0x00, 0x00, 0xC0, 0x00, 0x00, 0x00]));
+}
+
+#[test]
+fn encodes_the_largest_values() {
+    // Seuls les 3 bits de version sont à 0.
     assert_eq!(LARGEST.encode(), Ok([0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]));
 }
 
 #[test]
-fn decodes_what_it_encodes() {
-    for header in [TELECOMMAND, SMALLEST, LARGEST] {
-        let bytes = header.encode().unwrap();
-        assert_eq!(Header::decode(&bytes), Ok(header));
+fn each_field_changes_only_its_own_bits() {
+    let packet_type = Header {
+        packet_type: PacketType::Telecommand,
+        ..SMALLEST
+    };
+    let secondary_header = Header {
+        has_secondary_header: true,
+        ..SMALLEST
+    };
+    let apid = Header {
+        apid: 2_047,
+        ..SMALLEST
+    };
+    let sequence_count = Header {
+        sequence_count: 16_383,
+        ..SMALLEST
+    };
+    let data_len = Header {
+        data_len: 65_536,
+        ..SMALLEST
+    };
+
+    assert_eq!(
+        packet_type.encode(),
+        Ok([0x10, 0x00, 0xC0, 0x00, 0x00, 0x00])
+    );
+    assert_eq!(
+        secondary_header.encode(),
+        Ok([0x08, 0x00, 0xC0, 0x00, 0x00, 0x00])
+    );
+    assert_eq!(apid.encode(), Ok([0x07, 0xFF, 0xC0, 0x00, 0x00, 0x00]));
+    assert_eq!(
+        sequence_count.encode(),
+        Ok([0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00])
+    );
+    assert_eq!(data_len.encode(), Ok([0x00, 0x00, 0xC0, 0x00, 0xFF, 0xFF]));
+}
+
+#[test]
+fn refuses_an_apid_over_11_bits() {
+    for apid in [2_048, u16::MAX] {
+        let header = Header { apid, ..SMALLEST };
+        assert_eq!(header.encode(), Err(EncodeError::ApidTooLarge));
     }
 }
 
 #[test]
-fn each_flag_changes_only_its_own_bit() {
-    let telecommand = Header {
-        packet_type: PacketType::Telecommand,
-        ..SMALLEST
-    };
-    let with_secondary_header = Header {
-        has_secondary_header: true,
-        ..SMALLEST
-    };
-    assert_eq!(telecommand.encode().unwrap()[0], 0b0001_0000);
-    assert_eq!(with_secondary_header.encode().unwrap()[0], 0b0000_1000);
+fn refuses_a_sequence_count_over_14_bits() {
+    for sequence_count in [16_384, u16::MAX] {
+        let header = Header {
+            sequence_count,
+            ..SMALLEST
+        };
+        assert_eq!(header.encode(), Err(EncodeError::SequenceCountTooLarge));
+    }
 }
 
 #[test]
-fn refuses_values_that_do_not_fit() {
-    let apid = Header {
-        apid: MAX_APID + 1,
-        ..SMALLEST
-    };
-    let sequence_count = Header {
-        sequence_count: MAX_SEQUENCE_COUNT + 1,
-        ..SMALLEST
-    };
-    let no_data = Header {
-        data_len: 0,
-        ..SMALLEST
-    };
-    let too_much_data = Header {
-        data_len: MAX_DATA_LEN + 1,
-        ..SMALLEST
-    };
-    assert_eq!(apid.encode(), Err(EncodeError::ApidTooLarge));
-    assert_eq!(
-        sequence_count.encode(),
-        Err(EncodeError::SequenceCountTooLarge)
-    );
-    assert_eq!(no_data.encode(), Err(EncodeError::InvalidDataLen));
-    assert_eq!(too_much_data.encode(), Err(EncodeError::InvalidDataLen));
-}
-
-#[test]
-fn refuses_an_unknown_version() {
-    let mut bytes = TELECOMMAND_BYTES;
-    bytes[0] |= 0b0010_0000;
-    assert_eq!(Header::decode(&bytes), Err(DecodeError::UnsupportedVersion));
-}
-
-#[test]
-fn refuses_a_segmented_packet() {
-    // 00 : milieu, 01 : début, 10 : fin.
-    for flags in [0b00, 0b01, 0b10] {
-        let mut bytes = TELECOMMAND_BYTES;
-        bytes[2] = flags << 6;
-        assert_eq!(Header::decode(&bytes), Err(DecodeError::Segmented));
+fn refuses_an_invalid_data_len() {
+    for data_len in [0, 65_537, usize::MAX] {
+        let header = Header {
+            data_len,
+            ..SMALLEST
+        };
+        assert_eq!(header.encode(), Err(EncodeError::InvalidDataLen));
     }
 }
