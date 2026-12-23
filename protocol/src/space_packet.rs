@@ -5,7 +5,6 @@ const MAX_APID: u16 = 0x7FF;
 const MAX_SEQUENCE_COUNT: u16 = 0x3FFF;
 
 const VERSION: u16 = 0;
-const SECOND_HEADER: u16 = 1 << 11;
 
 const UNSEGMENTED_FLAG: u16 = 0b11;
 
@@ -89,10 +88,10 @@ impl Header {
         let seq = u16::from_be_bytes([bytes[2], bytes[3]]);
         let data_len = u16::from_be_bytes([bytes[4], bytes[5]]);
 
-        if (identification >> 13 != VERSION) {
+        if identification >> 13 != VERSION {
             return Err(DecodeError::UnsupportedVersion);
         }
-        if (seq >> 14 != UNSEGMENTED_FLAG) {
+        if seq >> 14 != UNSEGMENTED_FLAG {
             return Err(DecodeError::Segmented);
         }
 
