@@ -1,6 +1,6 @@
 # Architecture logicielle
 
-Ce document décrit le découpage du logiciel, les responsabilités de chaque composant et les règles de conception communes. Seul `flight-core` est développé à ce jour. Les autres composants sont décrits tels qu'ils sont spécifiés.
+Ce document décrit le découpage du logiciel, les responsabilités de chaque composant et les règles de conception communes. Seuls `flight-core` et `protocol` sont en cours de développement. Les autres composants sont décrits tels qu'ils sont spécifiés.
 
 ## Principe général
 
@@ -68,7 +68,7 @@ La carte moteurs coupe les moteurs dès la détection, sans attendre l'ordinateu
 
 | Niveau | Contenu | Statut |
 | --- | --- | --- |
-| Tests unitaires | Logique de `flight-core`, sur PC | En place |
+| Tests unitaires | `flight-core` et `protocol`, sur PC | En place |
 | Simulation logicielle (SIL) | Logiciel de bord complet sur PC, bus CAN virtuel | Planifié |
 | Matériel dans la boucle (HIL) | Firmware sur STM32, cartes simulées par le PC | Planifié |
 | Injection de pannes | Carte muette, mesure aberrante, liaison coupée, roue bloquée | Planifié |

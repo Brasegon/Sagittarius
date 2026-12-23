@@ -4,7 +4,7 @@ Logiciel de bord en Rust pour un prototype de rover martien.
 
 Sagittarius reprend à petite échelle l'architecture d'un engin spatial : un ordinateur de bord, des équipements répartis sur un bus CAN, une station sol, des modes opérationnels et une gestion autonome des pannes (FDIR).
 
-> **Statut : en développement.** La logique de décision (`flight-core`) est en cours de réalisation. Les autres composants décrits ici sont spécifiés, mais pas encore développés.
+> **Statut : en développement.** La logique de décision (`flight-core`) et les formats d'échange (`protocol`) sont en cours de réalisation. Les autres composants décrits ici sont spécifiés, mais pas encore développés.
 
 ## Sommaire
 
@@ -43,7 +43,7 @@ La conception repose sur trois principes :
 | Crate | Cible | Rôle | Statut |
 | --- | --- | --- | --- |
 | [`flight-core`](flight-core) | `no_std` | Modes, détection des pannes, décisions | En cours |
-| `protocol` | `no_std` | Encodage des paquets CCSDS/PUS et des trames CAN | Planifié |
+| [`protocol`](protocol) | `no_std` | Encodage des paquets CCSDS/PUS et des trames CAN | En cours |
 | `obc-app` | `no_std` | Tâches de l'ordinateur de bord, indépendantes du matériel | Planifié |
 | `sim` | PC | Simulation des cartes et injection de pannes | Planifié |
 | `obc-fw` | STM32 | Firmware de l'ordinateur de bord | Planifié |

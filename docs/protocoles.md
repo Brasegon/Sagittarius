@@ -1,6 +1,17 @@
 # Protocoles de communication
 
-Ce document spécifie les échanges entre le sol et le bord, puis entre les cartes. **Il s'agit d'une spécification de travail : rien n'est encore développé.** Ces formats seront réalisés dans le crate `protocol`.
+Ce document spécifie les échanges entre le sol et le bord, puis entre les cartes. Ces formats sont réalisés dans le crate `protocol`.
+
+**Il s'agit d'une spécification de travail.** État du développement :
+
+| Module | Contenu | Statut |
+| --- | --- | --- |
+| `packet` | Télécommandes et télémétries complètes, avec leurs contrôles | Développé |
+| `space_packet`, `pus`, `time`, `crc` | Champs qui composent un paquet | Développé |
+| `can` | Arrêt d'urgence, consigne de vitesse, état des moteurs, signal de vie | Développé |
+| `can` | Mesures inertielles, distance à l'obstacle | Contenu à définir |
+| À créer | Données propres à chaque service PUS | Contenu à définir |
+| À créer | Encodage COBS pour le lien série | Planifié |
 
 Deux protocoles distincts sont utilisés, sans imbrication de l'un dans l'autre :
 
@@ -16,11 +27,71 @@ Chaque télécommande ou télémétrie est un Space Packet :
 | Champ | Taille | Contenu |
 | --- | --- | --- |
 | En-tête primaire CCSDS | 6 octets | Type, identifiant d'application, compteur de séquence, longueur |
-| En-tête secondaire PUS | Variable | Service et sous-service |
+| En-tête secondaire PUS | 5 octets en télécommande, 13 octets en télémétrie | Service et sous-service |
 | Données | Variable | Selon le service |
 | CRC-16 | 2 octets | Détection des paquets corrompus |
 
 Sur un lien série, chaque paquet est encodé en COBS et terminé par un octet nul, ce qui permet de se resynchroniser après la perte d'un octet. En TCP, utilisé en simulation, le champ longueur suffit à séparer les paquets.
+
+### En-tête primaire
+
+| Champ | Taille | Valeur |
+| --- | --- | --- |
+| Version | 3 bits | Toujours 0 |
+| Type | 1 bit | 0 pour la télémétrie, 1 pour une télécommande |
+| En-tête secondaire | 1 bit | 1 si un en-tête PUS est présent |
+| APID | 11 bits | Identifiant d'application. `0x000` et `0x7FF` sont réservés par les normes |
+| Drapeaux de séquence | 2 bits | Toujours `11`, paquet complet |
+| Compteur de séquence | 14 bits | Numéro du paquet |
+| Longueur | 16 bits | Nombre d'octets qui suivent l'en-tête, moins un |
+
+Les paquets découpés en plusieurs segments ne sont pas pris en charge et sont refusés au décodage.
+
+### En-tête secondaire
+
+Le format suit l'ECSS-E-ST-70-41C, clause 7.4.
+
+Télécommande :
+
+| Champ | Taille | Valeur |
+| --- | --- | --- |
+| Version de PUS | 4 bits | Toujours 2 |
+| Comptes rendus demandés | 4 bits | Acceptation, début, avancement, fin |
+| Service | 8 bits | Voir le tableau des services |
+| Sous-service | 8 bits | Action demandée |
+| Source | 16 bits | Émetteur de la commande |
+
+Télémétrie :
+
+| Champ | Taille | Valeur |
+| --- | --- | --- |
+| Version de PUS | 4 bits | Toujours 2 |
+| État de l'horloge | 4 bits | Toujours 0, non géré |
+| Service | 8 bits | Voir le tableau des services |
+| Sous-service | 8 bits | Type de compte rendu |
+| Compteur de messages | 16 bits | Par type et par destinataire, 0 s'il n'est pas tenu |
+| Destination | 16 bits | Destinataire du compte rendu |
+| Heure | 48 bits | Heure du compte rendu, au format CUC |
+
+### Heure
+
+L'heure suit le format CUC de la norme CCSDS 301.0-B-4 : un temps écoulé depuis le 1er janvier 1970 à 0 h UTC, comme l'heure Unix.
+
+| Champ | Taille | Valeur |
+| --- | --- | --- |
+| Secondes | 32 bits | Secondes entières |
+| Fraction | 16 bits | Reste, en 1/65 536 de seconde |
+
+- La taille étant fixe, le préambule qui décrit le format (*P-field*) n'est pas transmis.
+- Dans Yamcs, ce format correspond aux options `epoch: UNIX` et `implicitPField: 0x2E`.
+
+### CRC-16
+
+Le calcul suit l'ECSS-E-ST-70-41C, annexe B.1 : polynôme `0x1021`, valeur initiale `0xFFFF`.
+
+- Il porte sur tout le paquet, en-tête primaire compris.
+- Le résultat est placé à la fin du paquet, octet de poids fort en premier.
+- À la réception, le calcul sur le paquet complet, CRC compris, doit donner 0. Sinon, le paquet est corrompu.
 
 ### Services PUS
 
@@ -43,14 +114,14 @@ Sur un lien série, chaque paquet est encodé en COBS et terminé par un octet n
 
 ### Messages
 
-| Identifiant | Message | Émetteur |
-| --- | --- | --- |
-| `0x010` | Arrêt d'urgence | Ordinateur de bord |
-| `0x100` | Consigne de vitesse, gauche et droite, en mm/s | Ordinateur de bord |
-| `0x110` | État des moteurs | Carte moteurs |
-| `0x200` | Mesures de la centrale inertielle | Carte capteurs |
-| `0x210` | Distance à l'obstacle | Carte capteurs |
-| `0x700` + numéro de nœud | Signal de vie (*heartbeat*) | Chaque carte |
+| Identifiant | Message | Émetteur | Données |
+| --- | --- | --- | --- |
+| `0x010` | Arrêt d'urgence | Ordinateur de bord | Aucune |
+| `0x100` | Consigne de vitesse | Ordinateur de bord | Gauche puis droite, en mm/s, entiers signés de 16 bits |
+| `0x110` | État des moteurs | Carte moteurs | 7 octets, voir ci-dessous |
+| `0x200` | Mesures de la centrale inertielle | Carte capteurs | À définir |
+| `0x210` | Distance à l'obstacle | Carte capteurs | À définir |
+| `0x700` + numéro de nœud | Signal de vie (*heartbeat*) | Chaque carte | Aucune |
 
 La consigne de vitesse est émise à période fixe, même inchangée. La carte moteurs coupe les moteurs si elle n'en reçoit plus.
 
@@ -81,3 +152,5 @@ La carte transmet ce qu'elle constate, non la cause : sans mesure de courant, un
 - Délai de coupure de la carte moteurs en l'absence de consigne.
 - Choix entre le service PUS 8 et un service privé pour les commandes de mode et de conduite.
 - Message transportant la tension de la batterie, et carte chargée de la mesurer.
+- Contenu et unités des mesures inertielles et de la distance à l'obstacle.
+- Numéro de nœud attribué à chaque carte.
