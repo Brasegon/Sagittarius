@@ -1,7 +1,7 @@
-const MAX_HEADER_LEN: usize = 6;
+const HEADER_LEN: usize = 6;
 const MAX_DATA_LEN: usize = 65_536;
 
-const MAX_APID_LEN: u16 = 0x7FF;
+const MAX_APID: u16 = 0x7FF;
 const MAX_SEQUENCE_COUNT: u16 = 0x3FFF;
 
 const VERSION: u16 = 0;
@@ -53,8 +53,8 @@ pub enum DecodeError {
 }
 
 impl Header {
-    pub fn encode(&self) -> Result<[u8; MAX_HEADER_LEN], EncodeError> {
-        if self.apid > MAX_APID_LEN {
+    pub fn encode(&self) -> Result<[u8; HEADER_LEN], EncodeError> {
+        if self.apid > MAX_APID {
             return Err(EncodeError::ApidTooLarge);
         }
         if self.sequence_count > MAX_SEQUENCE_COUNT {
@@ -84,7 +84,7 @@ impl Header {
         ])
     }
 
-    pub fn decode(bytes: &[u8; MAX_HEADER_LEN]) -> Result<Self, DecodeError> {
+    pub fn decode(bytes: &[u8; HEADER_LEN]) -> Result<Self, DecodeError> {
         let identification = u16::from_be_bytes([bytes[0], bytes[1]]);
         let seq = u16::from_be_bytes([bytes[2], bytes[3]]);
         let data_len = u16::from_be_bytes([bytes[4], bytes[5]]);
@@ -104,7 +104,7 @@ impl Header {
 
         let has_secondary_header = identification >> 11 & 1 == 1;
 
-        let apid = identification & MAX_APID_LEN;
+        let apid = identification & MAX_APID;
 
         let sequence_count = seq & MAX_SEQUENCE_COUNT;
 
