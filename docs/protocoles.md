@@ -1,17 +1,16 @@
 # Protocoles de communication
 
-Ce document spécifie les échanges entre le sol et le bord, puis entre les cartes. Ces formats sont réalisés dans le crate `protocol`.
+Ce document spécifie les échanges entre le sol et le bord, puis entre les cartes. Leur réalisation est regroupée dans le crate `protocol`.
 
 **Il s'agit d'une spécification de travail.** État du développement :
 
-| Module | Contenu | Statut |
-| --- | --- | --- |
-| `packet` | Télécommandes et télémétries complètes, avec leurs contrôles | Développé |
-| `space_packet`, `pus`, `time`, `crc` | Champs qui composent un paquet | Développé |
-| `can` | Arrêt d'urgence, consigne de vitesse, état des moteurs, signal de vie | Développé |
-| `can` | Mesures inertielles, distance à l'obstacle | Contenu à définir |
-| À créer | Données propres à chaque service PUS | Contenu à définir |
-| À créer | Encodage COBS pour le lien série | Planifié |
+| Format | Statut |
+| --- | --- |
+| En-tête primaire CCSDS | Développé, module `space_packet` |
+| En-tête secondaire PUS, heure et CRC-16 | Planifié |
+| Données propres à chaque service PUS | Contenu à définir |
+| Messages CAN | Planifié |
+| Encodage COBS pour le lien série | Planifié |
 
 Deux protocoles distincts sont utilisés, sans imbrication de l'un dans l'autre :
 
@@ -22,7 +21,7 @@ Deux protocoles distincts sont utilisés, sans imbrication de l'un dans l'autre 
 
 ## Liaison sol-bord
 
-Chaque télécommande ou télémétrie est un Space Packet :
+Chaque télécommande ou télémétrie est un Space Packet. Son format cible est le suivant :
 
 | Champ | Taille | Contenu |
 | --- | --- | --- |
@@ -30,6 +29,8 @@ Chaque télécommande ou télémétrie est un Space Packet :
 | En-tête secondaire PUS | 5 octets en télécommande, 13 octets en télémétrie | Service et sous-service |
 | Données | Variable | Selon le service |
 | CRC-16 | 2 octets | Détection des paquets corrompus |
+
+L'en-tête secondaire PUS et le CRC-16 seront ajoutés dans un second temps. Ils font partie du champ de données du Space Packet : leur ajout ne modifie pas le format de l'en-tête primaire.
 
 Sur un lien série, chaque paquet est encodé en COBS et terminé par un octet nul, ce qui permet de se resynchroniser après la perte d'un octet. En TCP, utilisé en simulation, le champ longueur suffit à séparer les paquets.
 
@@ -39,13 +40,40 @@ Sur un lien série, chaque paquet est encodé en COBS et terminé par un octet n
 | --- | --- | --- |
 | Version | 3 bits | Toujours 0 |
 | Type | 1 bit | 0 pour la télémétrie, 1 pour une télécommande |
-| En-tête secondaire | 1 bit | 1 si un en-tête PUS est présent |
+| En-tête secondaire | 1 bit | 1 si un en-tête PUS est présent, 0 sinon |
 | APID | 11 bits | Identifiant d'application. `0x000` et `0x7FF` sont réservés par les normes |
 | Drapeaux de séquence | 2 bits | Toujours `11`, paquet complet |
 | Compteur de séquence | 14 bits | Numéro du paquet |
 | Longueur | 16 bits | Nombre d'octets qui suivent l'en-tête, moins un |
 
-Les paquets découpés en plusieurs segments ne sont pas pris en charge et sont refusés au décodage.
+Le module `space_packet` réalise ce format :
+
+| Élément | Rôle |
+| --- | --- |
+| `Header` | Champs de l'en-tête |
+| `Header::encode` | Produit les 6 octets, ou une erreur `EncodeError` si une valeur ne tient pas dans son champ |
+| `Header::decode` | Relit les 6 octets, ou renvoie une erreur `DecodeError` si la version n'est pas 0 ou si le paquet est découpé en segments |
+| `HEADER_LEN` | Taille de l'en-tête |
+| `MAX_APID`, `MAX_SEQUENCE_COUNT`, `MAX_DATA_LEN` | Valeurs maximales des champs |
+
+```rust
+use protocol::space_packet::{Header, PacketType};
+
+let header = Header {
+    packet_type: PacketType::Telecommand,
+    has_secondary_header: false,
+    apid: 0x042,
+    sequence_count: 1,
+    data_len: 5,
+};
+
+let bytes = header.encode().unwrap();
+assert_eq!(bytes, [0x10, 0x42, 0xC0, 0x01, 0x00, 0x04]);
+assert_eq!(Header::decode(&bytes), Ok(header));
+```
+
+- `data_len` est le nombre réel d'octets de données. Le « moins un » demandé par la norme est appliqué par `encode` et `decode`.
+- Les deux APID réservés ne sont pas refusés : il revient à l'appelant de ne pas les utiliser.
 
 ### En-tête secondaire
 
@@ -148,6 +176,7 @@ La carte transmet ce qu'elle constate, non la cause : sans mesure de courant, un
 
 ## Points ouverts
 
+- Contenu des paquets sol-bord tant que PUS n'est pas en place.
 - Périodes d'émission de la consigne de vitesse, de l'état des moteurs et des signaux de vie.
 - Délai de coupure de la carte moteurs en l'absence de consigne.
 - Choix entre le service PUS 8 et un service privé pour les commandes de mode et de conduite.

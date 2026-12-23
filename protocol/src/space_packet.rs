@@ -1,8 +1,8 @@
-const HEADER_LEN: usize = 6;
-const MAX_DATA_LEN: usize = 65_536;
+pub const HEADER_LEN: usize = 6;
+pub const MAX_DATA_LEN: usize = 65_536;
 
-const MAX_APID: u16 = 0x7FF;
-const MAX_SEQUENCE_COUNT: u16 = 0x3FFF;
+pub const MAX_APID: u16 = 0x7FF;
+pub const MAX_SEQUENCE_COUNT: u16 = 0x3FFF;
 
 const VERSION: u16 = 0;
 
