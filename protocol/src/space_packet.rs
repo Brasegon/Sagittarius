@@ -9,11 +9,10 @@ const SECOND_HEADER: u16 = 1 << 11;
 
 const UNSEGMENTED_FLAG: u16 = 0b11;
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacketType {
-    Telemetry = 0, // rover vers sol (ex: metrique)
-    Telecommand = 1, // sol vers rover (ex: envoi de commande) 
+    Telemetry = 0,   // rover vers sol (ex: metrique)
+    Telecommand = 1, // sol vers rover (ex: envoi de commande)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +30,7 @@ pub struct Header {
     pub sequence_count: u16,
     /// Nombre d'octets qui suivent l'en-tête, de 1 à [`MAX_DATA_LEN`].
     /// Transmis sur 16 bits sous la forme `data_len - 1`.
-    pub data_len: usize
+    pub data_len: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,17 +55,17 @@ pub enum DecodeError {
 impl Header {
     pub fn encode(&self) -> Result<[u8; MAX_HEADER_LEN], EncodeError> {
         if self.apid > MAX_APID_LEN {
-            return Err(EncodeError::ApidTooLarge)
+            return Err(EncodeError::ApidTooLarge);
         }
         if self.sequence_count > MAX_SEQUENCE_COUNT {
-            return Err(EncodeError::SequenceCountTooLarge)
+            return Err(EncodeError::SequenceCountTooLarge);
         }
         if self.data_len == 0 || self.data_len > MAX_DATA_LEN {
-            return Err(EncodeError::InvalidDataLen)
+            return Err(EncodeError::InvalidDataLen);
         }
         let packet_type = self.packet_type as u16;
         let second_header = self.has_secondary_header as u16;
-        
+
         let identification = VERSION << 13 | packet_type << 12 | second_header << 11 | self.apid;
         let seq: u16 = UNSEGMENTED_FLAG << 14 | self.sequence_count;
         let data_len = (self.data_len - 1) as u16;
@@ -75,7 +74,49 @@ impl Header {
         let seq_bytes = seq.to_be_bytes();
         let data_len_bytes = data_len.to_be_bytes();
 
-        Ok([identification_bytes[0], identification_bytes[1], seq_bytes[0], seq_bytes[1], data_len_bytes[0], data_len_bytes[1]])
+        Ok([
+            identification_bytes[0],
+            identification_bytes[1],
+            seq_bytes[0],
+            seq_bytes[1],
+            data_len_bytes[0],
+            data_len_bytes[1],
+        ])
+    }
+
+    pub fn decode(bytes: &[u8; MAX_HEADER_LEN]) -> Result<Self, DecodeError> {
+        let identification = u16::from_be_bytes([bytes[0], bytes[1]]);
+        let seq = u16::from_be_bytes([bytes[2], bytes[3]]);
+        let data_len = u16::from_be_bytes([bytes[4], bytes[5]]);
+
+        if (identification >> 13 != VERSION) {
+            return Err(DecodeError::UnsupportedVersion);
+        }
+        if (seq >> 14 != UNSEGMENTED_FLAG) {
+            return Err(DecodeError::Segmented);
+        }
+
+        let packet_type = if identification >> 12 & 1 == 0 {
+            PacketType::Telemetry
+        } else {
+            PacketType::Telecommand
+        };
+
+        let has_secondary_header = identification >> 11 & 1 == 1;
+
+        let apid = identification & MAX_APID_LEN;
+
+        let sequence_count = seq & MAX_SEQUENCE_COUNT;
+
+        let data_len = data_len as usize + 1;
+
+        Ok(Header {
+            packet_type,
+            has_secondary_header,
+            apid,
+            sequence_count,
+            data_len,
+        })
     }
 }
 

@@ -29,13 +29,13 @@ pub enum Measure {
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoverFlightSystem {
     status: State,
-    battery: Battery
+    battery: Battery,
 }
 
 impl RoverFlightSystem {
     /// Crée le système en mode [`State::Boot`], sans aucune mesure.
     pub fn init() -> Self {
-        RoverFlightSystem { 
+        RoverFlightSystem {
             status: State::Boot,
             battery: Battery::new(),
         }
