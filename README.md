@@ -113,7 +113,7 @@ assert_eq!(rover.get_status(), State::Safe);
 | --- | --- |
 | [Architecture logicielle](docs/architecture.md) | Responsabilités, dépendances entre crates, règles de conception, stratégie de test |
 | [flight-core](docs/flight-core.md) | Interface, transitions, surveillance de la batterie, ajout d'une mesure |
-| [Protocoles](docs/protocoles.md) | Spécification des échanges sol-bord et des messages CAN, état du développement, utilisation de `space_packet` |
+| [Protocoles](docs/protocoles.md) | Spécification des échanges sol-bord et des messages CAN, état du développement, utilisation de `protocol` |
 
 La documentation de l'API se génère à partir du code :
 

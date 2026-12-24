@@ -7,6 +7,8 @@ Ce document spécifie les échanges entre le sol et le bord, puis entre les cart
 | Format | Statut |
 | --- | --- |
 | En-tête primaire CCSDS | Développé, module `space_packet` |
+| Paquet complet, en-tête et données | Développé, module `packet` |
+| Commandes, format provisoire en attendant PUS | Ping développé, module `command` |
 | En-tête secondaire PUS, heure et CRC-16 | Planifié |
 | Données propres à chaque service PUS | Contenu à définir |
 | Messages CAN | Planifié |
@@ -62,18 +64,80 @@ use protocol::space_packet::{Header, PacketType};
 let header = Header {
     packet_type: PacketType::Telecommand,
     has_secondary_header: false,
-    apid: 0x042,
+    apid: 0x001,
     sequence_count: 1,
     data_len: 5,
 };
 
 let bytes = header.encode().unwrap();
-assert_eq!(bytes, [0x10, 0x42, 0xC0, 0x01, 0x00, 0x04]);
+assert_eq!(bytes, [0x10, 0x01, 0xC0, 0x01, 0x00, 0x04]);
 assert_eq!(Header::decode(&bytes), Ok(header));
 ```
 
 - `data_len` est le nombre réel d'octets de données. Le « moins un » demandé par la norme est appliqué par `encode` et `decode`.
 - Les deux APID réservés ne sont pas refusés : il revient à l'appelant de ne pas les utiliser.
+- Le rover utilise un seul APID, `0x001`, pour les télécommandes comme pour la télémétrie.
+
+### Paquet complet
+
+Le module `packet` assemble l'en-tête primaire et les données, sans interpréter ces dernières :
+
+| Élément | Rôle |
+| --- | --- |
+| `Packet::new` | Crée un paquet sans en-tête secondaire et déduit `data_len` des données |
+| `Packet::encode` | Écrit le paquet dans un tampon fourni par l'appelant et renvoie sa taille |
+| `Packet::decode` | Relit un paquet, ou renvoie une erreur si l'en-tête est refusé ou si la taille reçue diffère de celle annoncée |
+
+```rust
+use protocol::packet::Packet;
+use protocol::space_packet::PacketType;
+
+let packet = Packet::new(PacketType::Telecommand, 0x001, 1, &[0x01]);
+
+let mut buffer = [0; 64];
+let len = packet.encode(&mut buffer).unwrap();
+assert_eq!(buffer[..len], [0x10, 0x01, 0xC0, 0x01, 0x00, 0x00, 0x01]);
+assert_eq!(Packet::decode(&buffer[..len]), Ok(packet));
+```
+
+Les données relues ne sont pas copiées : le paquet reste lié au tampon de réception.
+
+### Commandes
+
+Tant que l'en-tête secondaire PUS n'est pas en place, le premier octet des données d'une télécommande est le numéro de la commande. Ses paramètres éventuels suivent, octet de poids fort en premier.
+
+| Numéro | Commande | Paramètres | Taille totale |
+| --- | --- | --- | --- |
+| `0x01` | Ping, test de liaison | Aucun | 1 octet |
+
+Le module `command` réalise ce format :
+
+| Élément | Rôle |
+| --- | --- |
+| `Command` | Commandes connues et leurs paramètres |
+| `Command::encode` | Écrit la commande dans un tampon fourni par l'appelant et renvoie sa taille |
+| `Command::decode` | Relit une commande, ou renvoie une erreur si son numéro est inconnu ou si sa taille est incorrecte |
+
+Envoi d'un ping par le sol, puis lecture par le rover :
+
+```rust
+use protocol::command::Command;
+use protocol::packet::Packet;
+use protocol::space_packet::PacketType;
+
+let mut data = [0; 16];
+let data_len = Command::Ping.encode(&mut data).unwrap();
+let packet = Packet::new(PacketType::Telecommand, 0x001, 1, &data[..data_len]);
+
+let mut buffer = [0; 64];
+let len = packet.encode(&mut buffer).unwrap();
+assert_eq!(buffer[..len], [0x10, 0x01, 0xC0, 0x01, 0x00, 0x00, 0x01]);
+
+let received = Packet::decode(&buffer[..len]).unwrap();
+assert_eq!(Command::decode(received.data), Ok(Command::Ping));
+```
+
+Le module décrit uniquement le format des commandes. Leur exécution, dont la réponse au ping, relève de l'ordinateur de bord et n'est pas encore développée.
 
 ### En-tête secondaire
 
@@ -176,7 +240,7 @@ La carte transmet ce qu'elle constate, non la cause : sans mesure de courant, un
 
 ## Points ouverts
 
-- Contenu des paquets sol-bord tant que PUS n'est pas en place.
+- Format de la télémétrie, dont la réponse au ping, tant que PUS n'est pas en place.
 - Périodes d'émission de la consigne de vitesse, de l'état des moteurs et des signaux de vie.
 - Délai de coupure de la carte moteurs en l'absence de consigne.
 - Choix entre le service PUS 8 et un service privé pour les commandes de mode et de conduite.

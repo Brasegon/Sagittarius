@@ -6,9 +6,11 @@ const MAX_CHECK_BATTERY_CRITICAL: u8 = 3;
 /// Suivi de la batterie.
 #[derive(Debug, PartialEq, Eq, Default)]
 pub struct Battery {
-    /// `None` tant qu'aucune mesure n'a été reçue.
+    /// Dernière tension reçue, en millivolts. `None` tant qu'aucune mesure n'a été reçue.
     last_voltage_mv: Option<u16>,
+    /// Nombre de mesures basses reçues de suite.
     count_low_voltage: u8,
+    /// `true` lorsque ce nombre atteint la limite.
     is_critical: bool,
 }
 

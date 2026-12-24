@@ -28,7 +28,9 @@ pub enum Measure {
 /// État complet du système de vol : mode courant et équipements suivis.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoverFlightSystem {
+    /// Mode courant.
     status: State,
+    /// Suivi de la batterie.
     battery: Battery,
 }
 

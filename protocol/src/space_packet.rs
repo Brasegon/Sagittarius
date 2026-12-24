@@ -1,19 +1,58 @@
+/// Taille de l'en-tête primaire, en octets.
 pub const HEADER_LEN: usize = 6;
+/// Nombre maximal d'octets de données dans un paquet.
 pub const MAX_DATA_LEN: usize = 65_536;
 
+/// Plus grand APID, sur 11 bits. Les valeurs `0x000` et `0x7FF` sont réservées par les normes.
 pub const MAX_APID: u16 = 0x7FF;
+/// Plus grand numéro de paquet, sur 14 bits. Le numéro suivant est 0.
 pub const MAX_SEQUENCE_COUNT: u16 = 0x3FFF;
 
+/// Version des Space Packets, sur 3 bits : toujours 0.
 const VERSION: u16 = 0;
 
+/// Drapeaux de séquence, sur 2 bits, d'un paquet complet et non découpé.
 const UNSEGMENTED_FLAG: u16 = 0b11;
 
+/// APID du rover, destinataire des télécommandes et émetteur des télémétries.
+const ROVER_APID: u16 = 0x001;
+
+/// Sens d'un paquet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacketType {
-    Telemetry = 0,   // rover vers sol (ex: metrique)
-    Telecommand = 1, // sol vers rover (ex: envoi de commande)
+    /// Du rover vers le sol, par exemple une mesure.
+    Telemetry = 0,
+    /// Du sol vers le rover, par exemple un ping.
+    Telecommand = 1,
 }
 
+/// En-tête primaire d'un Space Packet, transmis sur [`HEADER_LEN`] octets.
+///
+/// Chaque groupe de 2 octets est transmis avec l'octet de poids fort en premier :
+///
+/// | Octets | Contenu |
+/// | --- | --- |
+/// | 0 et 1 | Version (3 bits), type (1 bit), en-tête secondaire (1 bit), APID (11 bits) |
+/// | 2 et 3 | Drapeaux de séquence (2 bits), numéro du paquet (14 bits) |
+/// | 4 et 5 | Taille des données, moins un (16 bits) |
+///
+/// # Examples
+///
+/// ```
+/// use protocol::space_packet::{Header, PacketType};
+///
+/// let header = Header {
+///     packet_type: PacketType::Telecommand,
+///     has_secondary_header: false,
+///     apid: 0x001,
+///     sequence_count: 1,
+///     data_len: 5,
+/// };
+///
+/// let bytes = header.encode().unwrap();
+/// assert_eq!(bytes, [0x10, 0x01, 0xC0, 0x01, 0x00, 0x04]);
+/// assert_eq!(Header::decode(&bytes), Ok(header));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Header {
     /// Sens du paquet, sur 1 bit : 0 pour une télémétrie, 1 pour une télécommande.
@@ -32,6 +71,7 @@ pub struct Header {
     pub data_len: usize,
 }
 
+/// En-tête impossible à encoder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
     /// L'APID dépasse [`MAX_APID`].
@@ -52,6 +92,14 @@ pub enum DecodeError {
 }
 
 impl Header {
+    /// Convertit l'en-tête en octets.
+    ///
+    /// # Errors
+    ///
+    /// - [`EncodeError::ApidTooLarge`] si `apid` dépasse [`MAX_APID`].
+    /// - [`EncodeError::SequenceCountTooLarge`] si `sequence_count` dépasse
+    ///   [`MAX_SEQUENCE_COUNT`].
+    /// - [`EncodeError::InvalidDataLen`] si `data_len` vaut 0 ou dépasse [`MAX_DATA_LEN`].
     pub fn encode(&self) -> Result<[u8; HEADER_LEN], EncodeError> {
         if self.apid > MAX_APID {
             return Err(EncodeError::ApidTooLarge);
@@ -83,6 +131,14 @@ impl Header {
         ])
     }
 
+    /// Relit un en-tête à partir de ses octets.
+    ///
+    /// Les APID réservés sont acceptés : il revient à l'appelant de les filtrer.
+    ///
+    /// # Errors
+    ///
+    /// - [`DecodeError::UnsupportedVersion`] si la version n'est pas 0.
+    /// - [`DecodeError::Segmented`] si le paquet est découpé en plusieurs morceaux.
     pub fn decode(bytes: &[u8; HEADER_LEN]) -> Result<Self, DecodeError> {
         let identification = u16::from_be_bytes([bytes[0], bytes[1]]);
         let seq = u16::from_be_bytes([bytes[2], bytes[3]]);
