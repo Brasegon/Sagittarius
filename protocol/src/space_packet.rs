@@ -15,7 +15,7 @@ const VERSION: u16 = 0;
 const UNSEGMENTED_FLAG: u16 = 0b11;
 
 /// APID du rover, destinataire des télécommandes et émetteur des télémétries.
-const ROVER_APID: u16 = 0x001;
+pub const ROVER_APID: u16 = 0x001;
 
 /// Sens d'un paquet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
